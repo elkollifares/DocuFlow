@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: macos-latest
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+      - name: Install Tesseract and Python dependencies
+        run: |
+          brew install tesseract
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt
+          python -m pip install -e .
+      - name: Lint
+        run: ruff check src tests scripts
+      - name: Repository safety check
+        run: python scripts/check_repository_safety.py
+      - name: Test
+        env:
+          DOCUFLOW_ENV: testing
+        run: pytest --cov=docuflow --cov-report=term-missing --cov-fail-under=80
+      - name: Generate synthetic documents
+        run: python scripts/generate_samples.py

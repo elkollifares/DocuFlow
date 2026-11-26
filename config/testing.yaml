@@ -1,0 +1,8 @@
+environment: testing
+processing_mode: local
+log_level: WARNING
+database_path: data/docuflow-test.db
+output_dir: samples/output
+confidence_threshold: 0.80
+classification_threshold: 0.65
+max_file_size_mb: 5

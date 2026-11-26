@@ -1,0 +1,64 @@
+name: DocuFlow-IDP
+platform: UiPath Studio Web
+compatibility: Cross-platform
+status: build-specification
+input:
+  document: File
+variables:
+  classified_data: Document Data
+  extracted_data: Document Data
+  classification_task: Created Classification Validation Task
+  extraction_task: Created Document Validation Task
+sequence:
+  - activity: Classify Document
+    exact_documented_name: true
+    input: document
+    output: classified_data
+    project: SELECT_IN_STUDIO_WEB
+    version: Production
+    minimum_confidence_percent: 65
+  - decision: classification confidence below threshold or document type unknown
+    then:
+      - activity: Create Classification Validation Task
+        exact_documented_name: true
+        document_data: classified_data
+        output: classification_task
+        action_title: "DocuFlow classification review"
+        action_priority: High
+        orchestrator_folder: SELECT_IN_STUDIO_WEB
+        action_catalog: default_du_actions
+        orchestrator_bucket: SELECT_IN_STUDIO_WEB
+      - activity: Wait for Classification Validation Task and Resume
+        exact_documented_name: true
+        input: classification_task
+        output: classified_data
+  - activity: Extract Document Data
+    exact_documented_name: true
+    input: classified_data
+    output: extracted_data
+    project: SELECT_DU_OR_IXP_PROJECT_IN_STUDIO_WEB
+    version: Production
+    document_type: Use Classification Result
+    generate_data_type: false
+  - decision: any required field is missing or extraction confidence is below 80 percent
+    then:
+      - activity: Create Validation Task
+        exact_documented_name: true
+        document_data: extracted_data
+        output: extraction_task
+        action_title: "DocuFlow extraction review"
+        action_priority: High
+        orchestrator_folder: SELECT_IN_STUDIO_WEB
+        action_catalog: default_du_actions
+        orchestrator_bucket: SELECT_IN_STUDIO_WEB
+        extracted_fields_validation_confidence_percent: 80
+      - activity: Wait for Validation Task and Resume
+        exact_documented_name: true
+        input: extraction_task
+        output: extracted_data
+  - logical_step: Map validated Document Data to the DocuFlow JSON contract
+  - logical_step: Send JSON to POST /v1/documents/import or write JSON/CSV with an approved connector
+error_policy:
+  transient: Retry the failing scope up to 3 times with exponential delays
+  business: Move invalid or duplicate documents to a rejected path and record the reason
+  terminal: Create an operational alert and preserve the correlation ID

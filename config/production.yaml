@@ -1,0 +1,8 @@
+environment: production
+processing_mode: uipath
+log_level: INFO
+database_path: data/docuflow.db
+output_dir: data/exports
+confidence_threshold: 0.90
+classification_threshold: 0.75
+max_file_size_mb: 20
