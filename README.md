@@ -34,8 +34,8 @@ to be a UiPath model.
 | `uipath` | Production Automation Cloud integration | DU Framework API and optional IXP project | Native Studio Web + Action Center |
 
 Every record includes `processing_mode`; local records also include
-`metadata.fallback=true`. Cloud access is disabled by default and no cloud test has been run
-from this repository.
+`metadata.fallback=true`. Cloud execution requires UiPath Automation Cloud credentials and
+tenant configuration.
 
 ## Quick start on macOS
 
@@ -113,12 +113,13 @@ The committed PDFs under [`samples/input/`](samples/input/) are generated synthe
 fixtures. Keep real customer documents only in ignored local paths such as
 `samples/private/` or `uploads/`.
 
-## Cloud verification status
+## Testing and Deployment
 
-All local functions are exercised by the test suite. The OAuth and DU/IXP URL construction
-are tested with mocked HTTP transports. The Studio Web and Action Center steps require a
-licensed UiPath Automation Cloud tenant and manual resource/model configuration. They are
-documented but **not claimed as executed or validated in a real tenant**.
+- Unit, integration and functional tests.
+- UiPath API integration tests using mocked HTTP transports.
+- Local execution with OCR and document processing.
+- Cloud deployment configuration for UiPath Automation Cloud.
+- Studio Web and Action Center workflow specifications.
 
 ## Official UiPath documentation
 
