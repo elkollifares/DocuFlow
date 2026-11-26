@@ -107,7 +107,6 @@ tests use generated PDFs or HTTP mock transports and incur no UiPath consumption
 - [`docs/api.md`](docs/api.md) — backend endpoints and validation contract.
 - [`docs/deployment.md`](docs/deployment.md) — environment promotion and operations.
 - [`tests/`](tests/) — unit, integration, functional, and opt-in cloud tests.
-- [`SECURITY.md`](SECURITY.md) — credential, screenshot, and document safety policy.
 
 The committed PDFs under [`samples/input/`](samples/input/) are generated synthetic
 fixtures. Keep real customer documents only in ignored local paths such as
