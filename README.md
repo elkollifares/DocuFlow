@@ -3,8 +3,8 @@
 DocuFlow is an enterprise-oriented document automation reference implementation for
 invoices, receipts, and PDF forms. Its primary production path uses UiPath Automation
 Cloud, Document Understanding, IXP, Studio Web, and Action Center. A clearly labelled local
-fallback provides macOS development, tests, OCR, validation, and exports without pretending
-to be a UiPath model.
+fallback provides macOS development, tests, OCR, validation, and exports independently of
+UiPath Cloud services.
 
 ## API preview
 
