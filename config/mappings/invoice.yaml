@@ -1,0 +1,13 @@
+document_type: invoice
+provider: uipath
+schema_version: 1
+
+fields:
+  invoice-no: invoice_number
+  billing-name: customer_name
+  name: vendor_name
+  date: date
+  total: amount
+  tax: tax
+  net-amount: net_amount
+  due-date: due_date

@@ -1,10 +1,9 @@
 # DocuFlow — Intelligent Document Processing
 
 DocuFlow is an enterprise-oriented document automation reference implementation for
-invoices, receipts, and PDF forms. Its primary production path uses UiPath Automation
-Cloud, Document Understanding, IXP, Studio Web, and Action Center. A clearly labelled local
-fallback provides macOS development, tests, OCR, validation, and exports independently of
-UiPath Cloud services.
+invoices, receipts, and PDF forms. Its cloud path integrates with UiPath Automation Cloud
+and Document Understanding V1. A clearly labelled local mode provides macOS development,
+tests, OCR, validation, and exports independently of UiPath Cloud services.
 
 ## API preview
 
@@ -16,10 +15,11 @@ UiPath Cloud services.
 - PDF digitization using embedded text plus Tesseract OCR for image-only pages.
 - Local invoice/receipt/form classification and extraction of invoice number, date,
   customer, amount, tax, and currency.
-- Real OAuth 2.0 client-credentials integration for the documented UiPath DU Framework API.
-- Document Understanding digitization, classification, asynchronous extraction, polling,
-  retries, and normalized results.
-- IXP extraction through UiPath's documented DU Framework tag/document-type API.
+- OAuth 2.0 client-credentials integration for the UiPath DU Framework API.
+- Document Understanding V1 digitization with completion polling and synchronous extraction
+  through a configurable, pre-routed extractor ID.
+- FieldId-based normalization for UiPath camelCase and PascalCase response serializations.
+- YAML field maps that translate stable provider field IDs into canonical business fields.
 - Confidence gates, missing-field review, SHA-256 duplicates, invalid-document handling,
   terminal failure records, SQLite persistence, JSON, and CSV.
 - Cross-platform Studio Web workflow build specification with Action Center validation.
@@ -31,7 +31,7 @@ UiPath Cloud services.
 | Mode | Purpose | OCR/extraction | Human review |
 |---|---|---|---|
 | `local` | Development, CI, offline demonstrations | PDF text/Tesseract + deterministic rules | REST validation endpoint |
-| `uipath` | Production Automation Cloud integration | DU Framework API and optional IXP project | Native Studio Web + Action Center |
+| `uipath` | Automation Cloud integration | DU V1 digitization + pre-routed synchronous extraction | Confidence-based review status |
 
 Every record includes `processing_mode`; local records also include
 `metadata.fallback=true`. Cloud execution requires UiPath Automation Cloud credentials and
@@ -68,17 +68,18 @@ Copy `.env.example` to `.env`. `DOCUFLOW_ENV` selects `config/development.yaml`,
 override profile values. Never commit credentials.
 
 To use Automation Cloud, set `DOCUFLOW_PROCESSING_MODE=uipath` and fill the organization,
-tenant, client ID, client secret, project IDs, and model routing values. The client fails
-fast if required credentials are missing. Retrieve IDs from the tenant's DU Framework
-Discovery API/Swagger rather than guessing them.
+tenant, client ID, client secret, project ID, and `DOCUFLOW_UIPATH_EXTRACTOR_ID`. The client
+uses the OAuth 2.0 client-credentials flow, waits for digitization to succeed, then calls the
+configured V1 extractor synchronously. UiPath limits synchronous extraction to five pages;
+this path has not been live-tested by the automated test suite. Retrieve project and
+extractor IDs from the tenant's DU Framework Discovery API/Swagger rather than guessing
+them.
 
-`DOCUFLOW_UIPATH_PROJECT_TYPE` controls routing:
-
-- `predefined`: documented `/extractors/{extractorId}/...` routes.
-- `modern`: documented `/{tag}/document-types/{documentTypeId}/...` routes.
-- `ixp`: the same documented tag/document-type route with API version 2. The configured IXP
-  document type is pre-routed; use Studio Web's **Classify Document** before IXP extraction
-  when classification is required.
+UiPath fields are normalized by stable `fieldId`/`FieldId` values rather than display names.
+The mapping for invoices lives in `config/mappings/invoice.yaml`. Add a YAML file with a
+`fields` mapping for each supported document type; unmapped field IDs are preserved as-is.
+The current cloud pipeline is deliberately pre-routed to invoices, while local mode retains
+its invoice, receipt, and form processing behavior.
 
 ## Tests and quality
 
@@ -93,8 +94,9 @@ The live cloud discovery test is opt-in and is skipped by default:
 DOCUFLOW_RUN_UIPATH_CLOUD_TESTS=1 pytest -m cloud
 ```
 
-This sends a real authenticated request and therefore requires a configured `.env`. Local
-tests use generated PDFs or HTTP mock transports and incur no UiPath consumption.
+This sends a real authenticated discovery request and therefore requires a configured
+`.env`. It does not validate live digitization or extraction. Local tests use generated PDFs
+or HTTP mock transports and incur no UiPath consumption.
 
 ## Repository guide
 
@@ -108,9 +110,10 @@ tests use generated PDFs or HTTP mock transports and incur no UiPath consumption
 - [`docs/deployment.md`](docs/deployment.md) — environment promotion and operations.
 - [`tests/`](tests/) — unit, integration, functional, and opt-in cloud tests.
 
-The committed PDFs under [`samples/input/`](samples/input/) are generated synthetic
-fixtures. Keep real customer documents only in ignored local paths such as
-`samples/private/` or `uploads/`.
+The committed PDFs directly under [`samples/input/`](samples/input/) are generated synthetic
+fixtures. The generated training corpus under `samples/input/training_invoices/` is ignored.
+Keep real customer documents only in ignored local paths such as `samples/private/` or
+`uploads/`.
 
 ## Testing and Deployment
 

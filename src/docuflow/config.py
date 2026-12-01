@@ -48,6 +48,7 @@ class Settings(BaseSettings):
     uipath_project_id: str = "00000000-0000-0000-0000-000000000000"
     uipath_api_version: str = "1"
     uipath_classifier_id: str = "ml-classification"
+    uipath_extractor_id: str | None = None
     uipath_project_tag: str = "Production"
     uipath_project_type: Literal["predefined", "modern", "ixp"] = "predefined"
     uipath_ixp_document_type_id: str | None = None
@@ -68,6 +69,7 @@ class Settings(BaseSettings):
                 "DOCUFLOW_UIPATH_TENANT": self.uipath_tenant,
                 "DOCUFLOW_UIPATH_CLIENT_ID": self.uipath_client_id,
                 "DOCUFLOW_UIPATH_CLIENT_SECRET": self.uipath_client_secret,
+                "DOCUFLOW_UIPATH_EXTRACTOR_ID": self.uipath_extractor_id,
             }
             missing = [name for name, value in required.items() if not value]
             if missing:

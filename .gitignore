@@ -21,9 +21,14 @@ logs/
 *.sqlite
 *.sqlite3
 secrets/
+credentials.json
+client_secret*.json
+*.key
+*.pem
 uploads/
 samples/private/
 samples/output/*
 !samples/output/.gitkeep
+samples/input/training_invoices/
 .idea/
 .vscode/settings.json

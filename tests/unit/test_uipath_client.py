@@ -24,6 +24,7 @@ def cloud_settings(tmp_path) -> Settings:
         uipath_tenant="example-tenant",
         uipath_client_id="client-id",
         uipath_client_secret="client-secret",
+        uipath_extractor_id="invoices",
     )
 
 
@@ -39,14 +40,14 @@ def test_oauth_and_discovery_use_documented_routes(tmp_path) -> None:
     client = httpx.Client(transport=httpx.MockTransport(handler))
     service = UiPathClient(cloud_settings(tmp_path), client)
     assert service.discover_projects() == {"projects": []}
-    assert requests[0].url.path == "/example-org/identity_/connect/token"
+    assert requests[0].url.path == "/identity_/connect/token"
     assert requests[1].url.path.endswith(
         "/example-org/example-tenant/du_/api/framework/projects"
     )
     assert requests[1].headers["Authorization"] == "Bearer token"
 
 
-def test_result_normalization() -> None:
+def test_classification_normalization() -> None:
     classification = {
         "classificationResults": [
             {"documentTypeId": "receipts", "confidence": 0.6},
@@ -54,19 +55,53 @@ def test_result_normalization() -> None:
         ]
     }
     assert first_classification(classification) == ("invoices", 0.92)
+
+
+def test_extraction_fields_supports_camel_case_v1_response() -> None:
     result = {
         "status": "Succeeded",
         "result": {
             "extractionResult": {
                 "resultsDocument": {
                     "fields": [
-                        {"fieldName": "InvoiceId", "value": "INV-1", "confidence": 0.98}
+                        {
+                            "fieldId": "invoice-no",
+                            "isMissing": False,
+                            "values": [{"value": "INV-1", "confidence": 0.98}],
+                        },
+                        {"fieldId": "tax", "isMissing": True, "values": []},
                     ]
                 }
             }
         },
     }
-    assert extraction_fields(result) == {"InvoiceId": ("INV-1", 0.98)}
+
+    assert extraction_fields(result) == {
+        "invoice-no": ("INV-1", 0.98),
+        "tax": (None, 0.0),
+    }
+
+
+def test_extraction_fields_supports_pascal_case_v1_response() -> None:
+    result = {
+        "extractionResult": {
+            "ResultsDocument": {
+                "Fields": [
+                    {
+                        "FieldId": "invoice-no",
+                        "IsMissing": False,
+                        "Values": [{"Value": "INV-2", "Confidence": 0.97}],
+                    },
+                    {"FieldId": "tax", "IsMissing": True, "Values": []},
+                ]
+            }
+        }
+    }
+
+    assert extraction_fields(result) == {
+        "invoice-no": ("INV-2", 0.97),
+        "tax": (None, 0.0),
+    }
 
 
 def test_ixp_extraction_uses_tagged_v2_route(tmp_path) -> None:
@@ -100,23 +135,19 @@ def test_complete_predefined_api_sequence(tmp_path) -> None:
     settings = cloud_settings(tmp_path).model_copy(
         update={"uipath_project_id": "project", "uipath_poll_interval_seconds": 0.001}
     )
-    seen: list[str] = []
+    seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
-        seen.append(path)
+        seen.append(request)
         if path.endswith("/connect/token"):
             return httpx.Response(200, json={"access_token": "token", "expires_in": 3600})
         if path.endswith("/digitization/start"):
             return httpx.Response(200, json={"documentId": "document"})
         if "/digitization/result/" in path:
             return httpx.Response(200, json={"status": "Succeeded"})
-        if path.endswith("/classification"):
-            return httpx.Response(200, json={"classificationResults": []})
-        if path.endswith("/extraction/start"):
-            return httpx.Response(200, json={"operationId": "operation"})
-        if "/extraction/result/" in path:
-            return httpx.Response(200, json={"status": "Succeeded", "result": {}})
+        if path.endswith("/extractors/invoices/extraction"):
+            return httpx.Response(200, json={"extractionResult": {}})
         raise AssertionError(path)
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
@@ -127,11 +158,15 @@ def test_complete_predefined_api_sequence(tmp_path) -> None:
     assert service.poll(lambda: service.digitization_result("document", api_version="1"))[
         "status"
     ] == "Succeeded"
-    assert service.classify("document") == {"classificationResults": []}
-    assert service.start_extraction("document", "invoices") == "operation"
-    result = service.poll(lambda: service.extraction_result("operation", "invoices"))
-    assert result["status"] == "Succeeded"
-    assert sum(path.endswith("/connect/token") for path in seen) == 1
+    assert service.extract_data("invoices", "document") == {"extractionResult": {}}
+    extraction_request = next(
+        request
+        for request in seen
+        if request.url.path.endswith("/extractors/invoices/extraction")
+    )
+    assert extraction_request.url.params["api-version"] == "1"
+    assert json.loads(extraction_request.content) == {"documentId": "document"}
+    assert sum(request.url.path.endswith("/connect/token") for request in seen) == 1
 
 
 def test_poll_reports_provider_failure(tmp_path) -> None:
@@ -142,13 +177,3 @@ def test_poll_reports_provider_failure(tmp_path) -> None:
         service.poll(
             lambda: {"status": "Failed", "error": {"message": "bad document"}}
         )
-
-
-def test_extraction_fields_support_dictionary_shape() -> None:
-    result = {
-        "fields": {
-            "Total": {"value": {"text": "42.00"}, "confidence": 0.8},
-            "Ignored": "not-a-field",
-        }
-    }
-    assert extraction_fields(result) == {"Total": ("42.00", 0.8)}

@@ -7,34 +7,14 @@ from pathlib import Path
 
 from docuflow.config import Settings
 from docuflow.database import DocumentRepository
-from docuflow.integrations.uipath import (
-    UiPathClient,
-    extraction_fields,
-    first_classification,
-)
+from docuflow.integrations.uipath import UiPathClient, extraction_fields
 from docuflow.models import DocumentType, FieldResult, ProcessedDocument, ProcessingStatus
 from docuflow.services.exporter import ResultExporter
+from docuflow.services.field_mapper import map_fields
 from docuflow.services.local_processor import LocalDocumentProcessor
 from docuflow.services.ocr import LocalDigitizer
 
 LOGGER = logging.getLogger(__name__)
-
-CANONICAL_FIELDS = {
-    "invoiceid": "invoice_number",
-    "invoice number": "invoice_number",
-    "invoice_number": "invoice_number",
-    "invoicedate": "date",
-    "date": "date",
-    "customername": "customer_name",
-    "customer name": "customer_name",
-    "customer_name": "customer_name",
-    "total": "amount",
-    "totalamount": "amount",
-    "amount": "amount",
-    "tax": "tax",
-    "taxamount": "tax",
-    "currency": "currency",
-}
 
 
 class DocumentPipeline:
@@ -97,43 +77,67 @@ class DocumentPipeline:
     def _process_uipath(self, document: ProcessedDocument, content: bytes) -> None:
         if not self.uipath:
             raise RuntimeError("UiPath client is not configured")
-        api_version = (
-            self.settings.uipath_ixp_api_version
-            if self.settings.uipath_project_type == "ixp"
-            else self.settings.uipath_api_version
-        )
+
+        extractor_id = self.settings.uipath_extractor_id
+
+        if not extractor_id:
+            raise ValueError("UiPath extractor ID is not configured")
+
+        # 1. Digitization
         with tempfile.NamedTemporaryFile(suffix=".pdf") as stream:
             stream.write(content)
             stream.flush()
-            document_id = self.uipath.digitize(Path(stream.name), api_version=api_version)
+
+            document_id = self.uipath.digitize(
+                Path(stream.name),
+                api_version=self.settings.uipath_api_version,
+            )
+
         document.provider_document_id = document_id
+
         self.uipath.poll(
-            lambda: self.uipath.digitization_result(document_id, api_version=api_version)
+            lambda: self.uipath.digitization_result(
+                document_id,
+                api_version=self.settings.uipath_api_version,
+            )
         )
 
-        if self.settings.uipath_project_type == "ixp":
-            type_id = self.settings.uipath_ixp_document_type_id or ""
-            document.document_type = DocumentType.FORM
-            document.classification_confidence = 1.0
-            document.metadata["classification"] = "pre-routed IXP document type"
-        else:
-            classification = self.uipath.classify(document_id)
-            type_id, confidence = first_classification(classification)
-            document.document_type = self._document_type(type_id)
-            document.classification_confidence = confidence
+        # 2. Synchronous extraction (DU V1; limited to five pages by UiPath)
+        result = self.uipath.extract_data(
+            extractor_id=extractor_id,
+            document_id=document_id,
+        )
 
-        operation_id = self.uipath.start_extraction(document_id, type_id)
-        document.provider_operation_id = operation_id
-        result = self.uipath.poll(lambda: self.uipath.extraction_result(operation_id, type_id))
+        # 3. Document type (pre-routed)
+        document.document_type = DocumentType.INVOICE
+        document.classification_confidence = 1.0
+
+        # 4. Normalize extracted fields
         raw_fields = extraction_fields(result)
+
+        mapped_fields = map_fields(
+            raw_fields,
+            document.document_type.value,
+        )
+
         document.fields = {}
-        for name, (value, confidence) in raw_fields.items():
-            canonical = CANONICAL_FIELDS.get(name.lower().replace("_", " "), name)
-            document.fields[canonical] = FieldResult(
-                value=value, confidence=confidence, source="uipath"
+
+        for name, (value, confidence) in mapped_fields.items():
+            document.fields[name] = FieldResult(
+                value=value,
+                confidence=confidence,
+                source="uipath",
             )
+
+        # 5. Metadata
         document.metadata.update(
-            {"fallback": False, "uipath_project_type": self.settings.uipath_project_type}
+            {
+                "fallback": False,
+                "uipath_project_type": self.settings.uipath_project_type,
+                "extractor_id": extractor_id,
+                "extraction_mode": "synchronous",
+                "classification": "pre-routed invoice",
+            }
         )
 
     @staticmethod

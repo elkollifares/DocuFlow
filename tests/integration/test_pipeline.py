@@ -34,46 +34,48 @@ def test_invalid_pdf_is_recorded(test_settings) -> None:
 
 
 class FakeUiPath:
+    def __init__(self):
+        self.calls = []
+
     def digitize(self, path, *, api_version):
         assert path.read_bytes().startswith(b"%PDF-")
         assert api_version == "1"
+        self.calls.append("digitize")
         return "document-id"
 
     def digitization_result(self, document_id, *, api_version):
+        assert api_version == "1"
+        self.calls.append("digitization_result")
         return {"status": "Succeeded", "documentId": document_id}
 
-    def classify(self, document_id):
+    def extract_data(self, extractor_id, document_id):
+        assert (extractor_id, document_id) == ("invoices", "document-id")
+        self.calls.append("extract_data")
         return {
-            "classificationResults": [
-                {"documentTypeId": "invoices", "confidence": 0.99}
-            ]
-        }
-
-    def start_extraction(self, document_id, document_type_id):
-        assert (document_id, document_type_id) == ("document-id", "invoices")
-        return "operation-id"
-
-    def extraction_result(self, operation_id, document_type_id):
-        return {
-            "status": "Succeeded",
-            "result": {
-                "extractionResult": {
-                    "resultsDocument": {
-                        "fields": [
-                            {"fieldName": "InvoiceId", "value": "INV-9", "confidence": 0.99},
-                            {"fieldName": "Date", "value": "2026-11-15", "confidence": 0.99},
-                            {"fieldName": "CustomerName", "value": "Acme", "confidence": 0.99},
-                            {"fieldName": "Total", "value": 10.0, "confidence": 0.99},
-                            {"fieldName": "Tax", "value": 1.3, "confidence": 0.99},
-                            {"fieldName": "Currency", "value": "CAD", "confidence": 0.99},
-                        ]
-                    }
+            "extractionResult": {
+                "ResultsDocument": {
+                    "Fields": [
+                        self._field("invoice-no", "INV-9"),
+                        self._field("date", "2026-11-15"),
+                        self._field("billing-name", "Acme"),
+                        self._field("total", 10.0),
+                        self._field("tax", 1.3),
+                        self._field("currency", "CAD"),
+                    ]
                 }
-            },
+            }
         }
 
     def poll(self, getter):
         return getter()
+
+    @staticmethod
+    def _field(field_id, value):
+        return {
+            "FieldId": field_id,
+            "IsMissing": False,
+            "Values": [{"Value": value, "Confidence": 0.99}],
+        }
 
 
 @pytest.mark.integration
@@ -85,15 +87,19 @@ def test_cloud_pipeline_contract(test_settings, invoice_pdf) -> None:
             "uipath_tenant": "tenant",
             "uipath_client_id": "id",
             "uipath_client_secret": "secret",
+            "uipath_extractor_id": "invoices",
         }
     )
     repository = DocumentRepository(settings.database_path)
-    result = DocumentPipeline(settings, repository, FakeUiPath()).process(
+    client = FakeUiPath()
+    result = DocumentPipeline(settings, repository, client).process(
         "invoice.pdf", invoice_pdf
     )
     assert result.status == ProcessingStatus.COMPLETED
     assert result.provider_document_id == "document-id"
-    assert result.provider_operation_id == "operation-id"
+    assert result.provider_operation_id is None
     assert result.metadata["fallback"] is False
+    assert result.metadata["extractor_id"] == "invoices"
     assert result.fields["invoice_number"].value == "INV-9"
+    assert client.calls == ["digitize", "digitization_result", "extract_data"]
     assert repository.export_rows()[0]["id"] == result.id

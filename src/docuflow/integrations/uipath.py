@@ -49,7 +49,7 @@ class UiPathClient:
         cloud = settings.uipath_cloud_url.rstrip("/")
         org = quote(settings.uipath_organization or "", safe="")
         tenant = quote(settings.uipath_tenant or "", safe="")
-        self.token_url = f"{cloud}/{org}/identity_/connect/token"
+        self.token_url = f"{cloud}/identity_/connect/token"
         self.framework_url = f"{cloud}/{org}/{tenant}/du_/api/framework"
 
     @retry(
@@ -58,7 +58,9 @@ class UiPathClient:
         wait=wait_exponential(multiplier=0.5, min=0.5, max=8),
         reraise=True,
     )
-    def _send(self, method: str, url: str, *, authenticated: bool = True, **kwargs: Any) -> dict:
+    def _send(
+        self, method: str, url: str, *, authenticated: bool = True, **kwargs: Any
+    ) -> dict:
         headers = kwargs.pop("headers", {})
         if authenticated:
             headers["Authorization"] = f"Bearer {self.access_token()}"
@@ -103,6 +105,27 @@ class UiPathClient:
         except (KeyError, TypeError, ValueError) as exc:
             raise UiPathError("OAuth response did not contain a valid access token") from exc
         return self._token.access_token
+
+    def get_extractors_list(self) -> dict:
+        project_id = quote(self.settings.uipath_project_id, safe="")
+
+        return self._send(
+            "GET",
+            f"{self.framework_url}/projects/{project_id}/extractors",
+            params={"api-version": self.settings.uipath_api_version},
+        )
+
+    def extract_data(self, extractor_id: str, document_id: str) -> dict:
+        """Run synchronous extraction for an already-digitized document."""
+        project_id = quote(self.settings.uipath_project_id, safe="")
+        extractor = quote(extractor_id, safe="")
+
+        return self._send(
+            "POST",
+            f"{self.framework_url}/projects/{project_id}/extractors/{extractor}/extraction",
+            params={"api-version": self.settings.uipath_api_version},
+            json={"documentId": document_id},
+        )
 
     def discover_projects(self, api_version: str | None = None) -> dict:
         return self._send(
@@ -232,24 +255,48 @@ def first_classification(result: dict) -> tuple[str, float]:
 
 
 def extraction_fields(result: dict) -> dict[str, tuple[Any, float]]:
-    """Normalize standard DU result fields without assuming a custom taxonomy."""
+    """Normalize simple UiPath extraction fields using stable field IDs.
+
+    DU V1 responses use lower camel case, while some synchronous and IXP
+    responses use Pascal case. Supporting both keeps mapping independent of
+    response serialization without falling back to mutable display names.
+    """
+
     payload = result.get("result", result)
-    extraction = payload.get("extractionResult", payload)
-    results_document = extraction.get("resultsDocument", extraction)
-    fields = results_document.get("fields") or results_document.get("data", [])
+    extraction = payload.get("extractionResult") or payload.get("ExtractionResult") or payload
+    results_document = (
+        extraction.get("resultsDocument") or extraction.get("ResultsDocument") or extraction
+    )
+    fields = results_document.get("fields") or results_document.get("Fields") or []
+
     normalized: dict[str, tuple[Any, float]] = {}
-    if isinstance(fields, dict):
-        iterable = fields.items()
-    else:
-        iterable = (
-            (item.get("fieldName") or item.get("name") or item.get("id"), item)
-            for item in fields
-        )
-    for name, field in iterable:
-        if not name or not isinstance(field, dict):
+
+    for field in fields:
+        if not isinstance(field, dict):
             continue
-        value = field.get("value")
-        if isinstance(value, dict):
-            value = value.get("value") or value.get("text")
-        normalized[str(name)] = (value, float(field.get("confidence", 0) or 0))
+
+        field_id = field.get("fieldId") or field.get("FieldId")
+
+        if not field_id:
+            continue
+
+        values = field.get("values") or field.get("Values") or []
+        is_missing = field.get("isMissing", field.get("IsMissing", False))
+
+        if is_missing or not values:
+            normalized[str(field_id)] = (None, 0.0)
+            continue
+
+        first_value = values[0]
+        if not isinstance(first_value, dict):
+            normalized[str(field_id)] = (None, 0.0)
+            continue
+
+        value = first_value.get("value", first_value.get("Value"))
+        confidence = float(
+            first_value.get("confidence", first_value.get("Confidence", 0)) or 0
+        )
+
+        normalized[str(field_id)] = (value, confidence)
+
     return normalized
