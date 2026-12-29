@@ -1,5 +1,7 @@
 # DocuFlow — Intelligent Document Processing
 
+[![CI](https://github.com/elkollifares/DocuFlow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/elkollifares/DocuFlow/actions/workflows/ci.yml)
+
 DocuFlow is an enterprise-oriented document automation reference implementation for
 invoices, receipts, and PDF forms. Its cloud path integrates with UiPath Automation Cloud
 and Document Understanding V1. A clearly labelled local mode provides macOS development,
@@ -23,7 +25,7 @@ tests, OCR, validation, and exports independently of UiPath Cloud services.
 - Confidence gates, missing-field review, SHA-256 duplicates, invalid-document handling,
   terminal failure records, SQLite persistence, JSON, and CSV.
 - Cross-platform Studio Web workflow build specification with Action Center validation.
-- Synthetic PDFs, unit/integration/functional tests, macOS GitHub Actions CI, and separate
+- Synthetic PDFs, unit/integration/functional tests, Ubuntu GitHub Actions CI, and separate
   development/testing/production profiles.
 
 ## Execution modes
@@ -80,6 +82,38 @@ The mapping for invoices lives in `config/mappings/invoice.yaml`. Add a YAML fil
 `fields` mapping for each supported document type; unmapped field IDs are preserved as-is.
 The current cloud pipeline is deliberately pre-routed to invoices, while local mode retains
 its invoice, receipt, and form processing behavior.
+
+## Manual regression testing with Zephyr Scale
+
+[docuflow_zephyr.py](docuflow_zephyr.py) prepares seven manual test cases for Zephyr Scale Cloud. Use synthetic PDFs, local processing and an isolated database so every run starts with known data.
+
+```mermaid
+flowchart TD
+    A[Synthetic PDF] --> B{Valid and new?}
+    B -->|No| C[Check rejection or duplicate status]
+    B -->|Yes| D{Required fields complete?}
+    D -->|No| E[Review and correct the record]
+    D -->|Yes| F[Compare JSON and CSV with the PDF]
+    E --> F
+```
+
+| Test case | Acceptance criterion |
+| --- | --- |
+| Invoice | Amount, tax and currency match the source invoice. |
+| Duplicate | Submitting the same bytes twice produces no second payable invoice. |
+| Missing field | An invoice without an amount requires human review. |
+| Invalid PDF | Malformed input is rejected without a successful export. |
+| Review | A corrected amount persists when the record is retrieved again. |
+| OCR | The image-only invoice yields matching fields or flags uncertain values for review. |
+| Export | JSON and CSV agree on the invoice number and amount. |
+
+### Run a test cycle
+
+1. Preview the cases from the repository root with `python3 docuflow_zephyr.py`.
+2. Set `ZEPHYR_PROJECT` to the Jira project key and supply `ZEPHYR_TOKEN` through your local environment. Run `python3 docuflow_zephyr.py --publish` once to create the cases on the global Zephyr Scale Cloud endpoint. Check for existing cases before retrying.
+3. In Zephyr, add the seven cases to a cycle named for the build. Record the document ID, expected value, observed value and status for each execution. Link failures to Jira issues and repeat the affected cases after a fix.
+
+GitHub Actions runs the automated suite on Ubuntu with Python 3.11 and 3.12, Tesseract, Ruff and an 80% minimum coverage threshold. The Zephyr cycle records manual acceptance results separately.
 
 ## Tests and quality
 
