@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   test:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     strategy:
       matrix:
         python-version: ["3.11", "3.12"]
@@ -21,7 +21,8 @@ jobs:
           cache: pip
       - name: Install Tesseract and Python dependencies
         run: |
-          brew install tesseract
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
           python -m pip install --upgrade pip
           python -m pip install -r requirements.txt
           python -m pip install -e .
